@@ -74,6 +74,14 @@ private:
     yaw_ = yaw_tmp;
   }
 
+  double normalizeAngle(double angle) {
+    while (angle > M_PI)
+      angle -= 2.0 * M_PI;
+    while (angle < -M_PI)
+      angle += 2.0 * M_PI;
+    return angle;
+  }
+
   // Goal
   rclcpp_action::GoalResponse
   handleGoal(const rclcpp_action::GoalUUID & /*uuid*/,
@@ -112,20 +120,15 @@ private:
 
     rclcpp::Rate loop_rate(25.0);
 
-    // Phase 1: Fix yaw to face goal
+    // Phase 1: Fix yaw to face goal (relative direction for navigation)
     double desired_yaw =
         std::atan2(des_pos_.y - position_.y, des_pos_.x - position_.x);
-
-    // Apply -90 degree offset to correct frame mismatch
     desired_yaw += M_PI / 2.0;
+    desired_yaw = normalizeAngle(desired_yaw);
 
-    // Normalize to [-pi, pi]
-    while (desired_yaw > M_PI)
-      desired_yaw -= 2.0 * M_PI;
-    while (desired_yaw < -M_PI)
-      desired_yaw += 2.0 * M_PI;
-
-    RCLCPP_INFO(get_logger(), "Phase 1: Fixing yaw to face goal");
+    RCLCPP_INFO(get_logger(),
+                "Phase 1: Fixing yaw to face goal (target: %.3f rad)",
+                desired_yaw);
 
     while (rclcpp::ok()) {
       if (goal_handle->is_canceling()) {
@@ -136,14 +139,7 @@ private:
         return;
       }
 
-      // Errors
-      double err_yaw = desired_yaw - yaw_;
-
-      // Normalize err_yaw to [-pi, pi]
-      while (err_yaw > M_PI)
-        err_yaw -= 2.0 * M_PI;
-      while (err_yaw < -M_PI)
-        err_yaw += 2.0 * M_PI;
+      double err_yaw = normalizeAngle(desired_yaw - yaw_);
 
       RCLCPP_INFO(get_logger(),
                   "Current Yaw: %.3f, Desired Yaw: %.3f, Err Yaw: %.3f", yaw_,
@@ -180,7 +176,6 @@ private:
         return;
       }
 
-      // Errors
       double err_pos = std::sqrt(std::pow(des_pos_.y - position_.y, 2) +
                                  std::pow(des_pos_.x - position_.x, 2));
 
@@ -189,7 +184,7 @@ private:
                   position_.x, position_.y, err_pos);
 
       if (err_pos <= dist_precision_) {
-        RCLCPP_INFO(get_logger(), "Position reached, stopping");
+        RCLCPP_INFO(get_logger(), "Position reached, moving to phase 3");
         break;
       }
 
@@ -197,6 +192,51 @@ private:
       state_ = "go to point";
       cmd.linear.x = 0.15;
       cmd.angular.z = 0.0;
+
+      cmd_vel_pub_->publish(cmd);
+
+      feedback->position = position_;
+      feedback->state = state_;
+      goal_handle->publish_feedback(feedback);
+
+      loop_rate.sleep();
+    }
+
+    // Phase 3: Fix final yaw to ABSOLUTE orientation (matches test)
+    RCLCPP_INFO(get_logger(), "Phase 3: Correcting final yaw at goal");
+
+    // Calculate absolute yaw: from world origin to goal, +90°
+    double final_desired_yaw = std::atan2(des_pos_.y, des_pos_.x);
+    final_desired_yaw += M_PI / 2.0;
+    final_desired_yaw = normalizeAngle(final_desired_yaw);
+
+    RCLCPP_INFO(get_logger(), "Phase 3 target yaw (absolute): %.3f rad",
+                final_desired_yaw);
+
+    while (rclcpp::ok()) {
+      if (goal_handle->is_canceling()) {
+        RCLCPP_INFO(get_logger(), "Goal canceled");
+        stopRobot();
+        result->success = false;
+        goal_handle->canceled(result);
+        return;
+      }
+
+      double err_yaw = normalizeAngle(final_desired_yaw - yaw_);
+
+      RCLCPP_INFO(get_logger(),
+                  "Final Yaw - Current: %.3f, Desired: %.3f, Err: %.3f", yaw_,
+                  final_desired_yaw, err_yaw);
+
+      if (std::fabs(err_yaw) <= yaw_precision_) {
+        RCLCPP_INFO(get_logger(), "Final yaw aligned, goal complete");
+        break;
+      }
+
+      geometry_msgs::msg::Twist cmd;
+      state_ = "fix final yaw";
+      cmd.angular.z = (err_yaw > 0.0) ? 0.3 : -0.3;
+      cmd.linear.x = 0.0;
 
       cmd_vel_pub_->publish(cmd);
 

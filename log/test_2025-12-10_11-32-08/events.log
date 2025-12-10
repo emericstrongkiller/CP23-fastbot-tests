@@ -1,5 +1,0 @@
-[0.000000] (-) TimerEvent: {}
-[0.000380] (fastbot_waypoints) JobQueued: {'identifier': 'fastbot_waypoints', 'dependencies': OrderedDict([('fastbot_waypoints', '/home/user/ros2_ws/src/fastbot_waypoints/install/fastbot_waypoints')])}
-[0.000780] (fastbot_waypoints) JobStarted: {'identifier': 'fastbot_waypoints'}
-[0.039488] (fastbot_waypoints) JobEnded: {'identifier': 'fastbot_waypoints', 'rc': 0}
-[0.040799] (-) EventReactorShutdown: {}

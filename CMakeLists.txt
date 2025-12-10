@@ -19,19 +19,13 @@ set(action_files
   "action/WaypointAction.action"
 )
 
+# ---------- TESTS (subdirectory) ----------
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
-
-  ament_add_test(fastbot_system_test
-    GENERATE_RESULT_FOR_RETURN_CODE_ZERO
-    COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/test/fastbot_tester.py"
-            -x 1.5
-            -y -0.05
-            -e False
-    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-    TIMEOUT 180
-  )
+  find_package(launch_testing_ament_cmake REQUIRED)
+  add_subdirectory(src/fastbot_system_test)
 endif()
+# ------------------------------------------
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   ${action_files}
@@ -53,7 +47,6 @@ ament_target_dependencies(
   tf2_geometry_msgs
 )
 
-# Link against generated interfaces
 rosidl_target_interfaces(
   fastbot_action_server
   ${PROJECT_NAME} "rosidl_typesupport_cpp"
